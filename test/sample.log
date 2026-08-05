@@ -1,0 +1,7 @@
+{"time": "2026-08-04T10:15:01.123", "level": "INFO", "module": "auth", "message": "User login successful for user1"}
+{"time": "2026-08-04T10:15:02.456", "level": "WARN", "module": "billing", "message": "Payment gateway latency above threshold"}
+{"time": "2026-08-04T10:15:03.789", "level": "ERROR", "module": "orders", "message": "Failed to process order ORD-4412: timeout"}
+{"time": "2026-08-04T11:15:03.789", "level": "ERROR", "module": "payment", "message": "Failed to process order ORD-4412: timeout"}
+{"time": "2026-08-04T12:15:03.789", "level": "ERROR", "module": "checkout", "message": "Failed to process order ORD-4412: timeout"}
+{"time": "2026-08-04T13:15:03.789", "level": "ERROR", "module": "logout", "message": "Failed to process order ORD-4412: timeout"}
+

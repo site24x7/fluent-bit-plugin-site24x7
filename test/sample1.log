@@ -1,0 +1,3 @@
+{"time": "2026-08-05T01:15:01.123", "level": "WARN", "module": "auth", "message": "User login successful for user1"}
+{"time": "2026-08-05T01:15:02.456", "level": "INFO", "module": "billing", "message": "Payment gateway latency above threshold"}
+{"time": "2026-08-05T01:15:03.789", "level": "ERROR", "module": "orders", "message": "Failed to process order ORD-4412: timeout"}
