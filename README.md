@@ -4,7 +4,7 @@ Fluent Bit output plugin to forward logs to [Site24x7 AppLogs](https://www.site2
 
 ## How it works
 
-Fluent Bit inputs/parsers produce structured records; this plugin maps them to your Site24x7 Log Type (via the `jsonPath` in the log type configuration when present), resolves the log timestamp from the configured date field, batches up to 500 records / 5 MB per request, gzip-compresses the payload, and uploads it to your account's AppLogs endpoint with the required `X-DeviceKey` / `X-LogType` / `Log-Size` headers.
+The plugin parses records according to the Log Type configured in Site24x7 — JSON logs via its `jsonPath` mapping, plain-text logs via its line `regex` (no Fluent Bit parser configuration needed) — then resolves the log timestamp from the configured date field, applies the Log Profile's masking/hashing/derived-field/filter rules, batches up to 500 records / 5 MB per request, gzip-compresses the payload, and uploads it to your account's AppLogs endpoint with the required `X-DeviceKey` / `X-LogType` / `Log-Size` headers.
 
 ## Requirements
 
@@ -53,7 +53,7 @@ make docker     # optional: local Fluent Bit image with the plugin
 
 ## Usage
 
-1. In Site24x7, go to **Admin > AppLogs > Log Profile**, create a profile with **Log Source: Fluentd**, open it, and copy the **logTypeConfig** string.
+1. In Site24x7, go to **Admin > AppLogs > Log Profile**, create a profile with **Log Source: Log Collectors**, open it, and copy the **logTypeConfig** string.
 2. Reference the plugin and configure the output:
 
 ```ini
@@ -83,7 +83,7 @@ A complete example is in [examples/fluent-bit.conf](examples/fluent-bit.conf).
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
-| `log_type_config` | Yes | – | Base64 configuration string copied from the Log Profile in the Site24x7 web console. Determines the upload endpoint, API key, log type, field mapping (`jsonPath`), and date format. |
+| `log_type_config` | Yes | – | Base64 configuration string copied from the Log Profile in the Site24x7 web console. Determines the upload endpoint, API key, log type, parsing (`jsonPath` or line `regex`), date format, and masking/hashing/filter rules. |
 | `http_proxy` | No | honors `HTTP_PROXY`/`HTTPS_PROXY` env | Proxy URL, e.g. `http://user:pass@proxy:8080`. |
 | `http_read_timeout` | No | `30` | HTTP timeout in seconds for the upload request. |
 | `skip_ssl_verify` | No | `true` | Skip TLS certificate verification (matches the Fluentd plugin's behavior). Set `false` to enforce verification. |
@@ -95,13 +95,14 @@ Behavior on Site24x7 4xx responses mirrors the Fluentd plugin: license or upload
 ## Record mapping
 
 - If the Log Type has a `jsonPath`, each configured field is extracted from the record (dotted keys traverse nested objects; `json-object` fields are flattened to `key`/`value` pairs).
-- Otherwise the record's fields are uploaded as-is — use Fluent Bit [parsers](https://docs.fluentbit.io/manual/pipeline/parsers) and filters to shape records so field names match the Log Type.
-- If a record is a single unparsed `log`/`message` string containing JSON, it is expanded automatically.
+- If the Log Type has a line `regex` (plain-text log types), raw lines are parsed by the plugin itself — no Fluent Bit parser needed. Non-matching lines without a timestamp (per the Log Type's `dateRegex`) are stitched into the previous event's message as stack-trace continuations; an event is shipped once the next entry starts or after 30 seconds.
+- Otherwise the record's fields are uploaded as-is — Fluent Bit [parsers](https://docs.fluentbit.io/manual/pipeline/parsers) and filters can also be used to shape records so field names match the Log Type.
+- If a record is a single unparsed `log`/`message` string containing JSON (for a `jsonPath` log type), it is expanded automatically.
 - The event timestamp is taken from the Log Type's date field (`unix`, `unix_ms`, and strptime formats supported); when missing or unparsable, the Fluent Bit record timestamp is used.
 - `s247agentuid` is set to the host name.
 - The Log Profile's `maskingConfig`, `hashingConfig` (SHA-256), `derivedConfig`, `filterConfig`, and `ignored_fields` are applied to each event in that order, matching the Fluentd plugin's behavior. Regexes must be RE2-compatible (no backreferences or lookarounds).
 
-Multiline stitching (`ml_regex`) and raw-line regex parsing from the Log Profile are not implemented — use Fluent Bit's [multiline parsers](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/multiline-parsing) and [parsers](https://docs.fluentbit.io/manual/pipeline/parsers) instead.
+Multiline start/end patterns (`ml_regex`) from the Log Profile are not implemented — for those log types use Fluent Bit's [multiline parsers](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/multiline-parsing) instead. Timestamp-less continuation lines (stack traces) are already handled by the built-in stitching described above.
 
 ## Troubleshooting
 

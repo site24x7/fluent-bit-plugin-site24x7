@@ -46,6 +46,8 @@ type LogTypeConfig struct {
 	DateField     string                      `json:"dateField"`
 	DateFormat    string                      `json:"dateFormat"`
 	Timezone      string                      `json:"timezone"`
+	Regex         string                      `json:"regex"`
+	DateRegex     string                      `json:"dateRegex"`
 	JSONPath      []JSONPathEntry             `json:"jsonPath"`
 	MaskingConfig map[string]MaskRuleConfig   `json:"maskingConfig"`
 	HashingConfig map[string]HashRuleConfig   `json:"hashingConfig"`

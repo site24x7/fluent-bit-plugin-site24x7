@@ -1,2 +1,3 @@
-out_site24x7.so
-out_site24x7.h
+out_site24x7*.so
+out_site24x7*.dll
+out_site24x7*.h

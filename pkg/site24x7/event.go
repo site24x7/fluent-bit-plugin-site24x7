@@ -118,16 +118,31 @@ func stringify(v interface{}) string {
 }
 
 // BuildEvent converts one Fluent Bit record into a Site24x7 event:
-//   - applies the logTypeConfig jsonPath mapping when present
+//   - raw-line regex parsing when the logTypeConfig has a "regex" (with
+//     stack-trace stitching, like the Fluentd plugin)
+//   - jsonPath mapping when present
 //   - resolves _zl_timestamp from the dateField (falling back to the record time)
 //   - adds the s247agentuid host tag
 //
-// Returns nil when the record produces no usable fields.
+// Returns nil when the record produces no usable fields (or is being held for
+// possible continuation lines).
 func (c *Client) BuildEvent(record map[interface{}]interface{}, ts time.Time) Event {
 	if len(record) == 0 {
 		return nil
 	}
 	obj := normalizeRecord(record)
+
+	// Regex log type: parse the raw line in the plugin.
+	if c.lineParser != nil && len(c.logtype.JSONPath) == 0 {
+		if line, ok := rawLine(obj); ok {
+			return c.buildFromLine(line, ts)
+		}
+		// Structured record for a regex log type: try its JSON form as a line.
+		if event := c.buildFromLine(marshalRecord(obj), ts); event != nil {
+			return event
+		}
+		return nil
+	}
 
 	// If the record is an unparsed single string (tail input without a parser:
 	// {"log": "..."} or {"message": "..."}) and it looks like JSON, expand it
@@ -165,7 +180,12 @@ func (c *Client) BuildEvent(record map[interface{}]interface{}, ts time.Time) Ev
 	if len(event) == 0 {
 		return nil
 	}
+	return c.finalize(event, ts)
+}
 
+// finalize resolves the timestamp, adds metadata, and runs the processing
+// pipeline. Returns nil when a filter drops the event.
+func (c *Client) finalize(event Event, ts time.Time) Event {
 	// Timestamp resolution: dateField via dateFormat, else the record time.
 	var millis int64
 	if c.logtype.DateField != "" {

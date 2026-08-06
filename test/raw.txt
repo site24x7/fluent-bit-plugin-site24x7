@@ -1,0 +1,5 @@
+2026-08-05 10:15:01.123 INFO User login successful for user1
+2026-08-05 10:15:02.456 ERROR NullPointerException while processing order ORD-9931
+  at com.example.Orders.process(Orders.java:42)
+  at com.example.Main.run(Main.java:7)
+2026-08-05 10:15:03.789 WARN Payment gateway latency above threshold

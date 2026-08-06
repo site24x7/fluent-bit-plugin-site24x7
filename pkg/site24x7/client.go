@@ -35,6 +35,7 @@ type Client struct {
 	logtype    *LogTypeConfig
 	timeParser *timeParser
 	processor  *processor
+	lineParser *lineParser
 	httpClient *http.Client
 	uploadURL  string
 	hostname   string
@@ -43,6 +44,13 @@ type Client struct {
 	pausedUntil time.Time
 	disabled    bool
 	disabledMsg string
+
+	// Held-line state for raw-line (regex) parsing: the newest matching line
+	// waits for possible continuation lines (stack traces).
+	heldMu sync.Mutex
+	held   Event
+	heldTS time.Time // record timestamp of the held line
+	heldAt time.Time // wall-clock time the held line last changed
 }
 
 // NewClient validates the plugin configuration and builds the HTTP client.
@@ -90,14 +98,25 @@ func NewClient(cfg PluginConfig) (*Client, error) {
 		hostname = "unknown"
 	}
 
-	return &Client{
+	lp, err := newLineParser(logtype)
+	if err != nil {
+		return nil, err
+	}
+
+	c := &Client{
 		logtype:    logtype,
 		timeParser: tp,
 		processor:  newProcessor(logtype),
+		lineParser: lp,
 		uploadURL:  "https://" + logtype.UploadDomain + "/upload",
 		hostname:   hostname,
 		httpClient: &http.Client{Transport: transport, Timeout: readTimeout},
-	}, nil
+	}
+	if lp != nil {
+		// Ship a held line once no continuation arrives within holdTimeout.
+		go c.holdFlusher()
+	}
+	return c, nil
 }
 
 // LogType returns the configured Site24x7 log type name.
