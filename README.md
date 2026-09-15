@@ -86,7 +86,7 @@ A complete example is in [examples/fluent-bit.conf](examples/fluent-bit.conf).
 | `log_type_config` | Yes | – | Base64 configuration string copied from the Log Profile in the Site24x7 web console. Determines the upload endpoint, API key, log type, parsing (`jsonPath` or line `regex`), date format, and masking/hashing/filter rules. |
 | `http_proxy` | No | honors `HTTP_PROXY`/`HTTPS_PROXY` env | Proxy URL, e.g. `http://user:pass@proxy:8080`. |
 | `http_read_timeout` | No | `30` | HTTP timeout in seconds for the upload request. |
-| `skip_ssl_verify` | No | `true` | Skip TLS certificate verification (matches the Fluentd plugin's behavior). Set `false` to enforce verification. |
+| `skip_ssl_verify` | No | `false` | When `true`, disables TLS certificate verification of the upload endpoint. **Not recommended** — it exposes the API key and log data to on-path attackers. Leave unset (verification on) unless you terminate TLS at a trusted proxy with a private CA. |
 
 Retries for transient failures (connection errors, HTTP 5xx) are delegated to the Fluent Bit engine — the plugin returns `retry` and the engine's scheduler re-delivers the chunk. Control this with the standard `Retry_Limit` option of the `[OUTPUT]` section (`False` = retry forever).
 

@@ -72,11 +72,14 @@ func NewClient(cfg PluginConfig) (*Client, error) {
 		}
 	}
 
-	// The Fluentd plugin uses VERIFY_NONE; keep that default but allow opt-in
-	// verification with skip_ssl_verify false.
-	skipVerify := true
-	if strings.EqualFold(strings.TrimSpace(cfg.SkipSSLVerify), "false") {
-		skipVerify = false
+	// TLS certificate verification is ON by default. skip_ssl_verify=true is an
+	// explicit, discouraged opt-out (e.g. transparent proxies with a private CA);
+	// it disables authentication of the upload endpoint and exposes the API key
+	// and log data to on-path attackers.
+	skipVerify := false
+	if strings.EqualFold(strings.TrimSpace(cfg.SkipSSLVerify), "true") {
+		skipVerify = true
+		log.Printf("[out_site24x7] WARNING: skip_ssl_verify=true — TLS certificate verification is disabled; the API key and logs can be intercepted by on-path attackers")
 	}
 
 	transport := &http.Transport{

@@ -103,5 +103,5 @@ type PluginConfig struct {
 	LogTypeConfig   string // required, base64url string from Site24x7
 	HTTPProxy       string // e.g. http://user:pass@proxy:8080 (default: honor HTTP(S)_PROXY env)
 	HTTPReadTimeout string // seconds, default 30
-	SkipSSLVerify   string // default "true" (matches fluent-plugin-site24x7 behavior)
+	SkipSSLVerify   string // "true" disables TLS verification (default: false — verify)
 }
