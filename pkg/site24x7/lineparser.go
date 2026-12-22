@@ -3,7 +3,17 @@ package site24x7
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"time"
+)
+
+// Bounds on a held multiline event. Continuation lines come from the tailed
+// application's output, which may be attacker-influenced, so neither the
+// memory held nor the time an event is withheld may depend on the input.
+const (
+	maxHeldMessageBytes = 256 * 1024 // message incl. continuations and separators
+	maxHeldLines        = 512        // continuation lines per event
+	maxHeldDuration     = 60 * time.Second
 )
 
 // lineParser parses raw (non-JSON) log lines using the "regex" from the
@@ -93,7 +103,9 @@ func rawLine(obj map[string]interface{}) (string, bool) {
 // buildFromLine feeds one raw line into the stitching state machine.
 // It may return a completed previous event (nil otherwise); the newest
 // matching line is always held until the next line or the hold timer
-// proves it complete.
+// proves it complete, or it reaches maxHeldMessageBytes/maxHeldLines. In the
+// latter case the event is emitted as is and the rest of that entry's
+// continuation lines are dropped, up to the next matching line.
 func (c *Client) buildFromLine(line string, ts time.Time) Event {
 	if line == "" {
 		return nil
@@ -107,14 +119,28 @@ func (c *Client) buildFromLine(line string, ts time.Time) Event {
 		for k, v := range fields {
 			held[k] = v
 		}
-		c.held, c.heldTS, c.heldAt = held, ts, time.Now()
+		now := time.Now()
+		c.held, c.heldTS, c.heldAt, c.heldCreated = held, ts, now, now
 		return completed
 	}
 
 	// Continuation line: append to the held event's message field.
 	if c.held != nil && c.lineParser.messageKey != "" && !c.lineParser.looksLikeNewEntry(line) {
-		if prev, ok := c.held[c.lineParser.messageKey].(string); ok {
-			c.held[c.lineParser.messageKey] = prev + "\n" + line
+		if msg, ok := c.held[c.lineParser.messageKey].(string); ok {
+			size := len(msg)
+			if c.heldLines > 0 {
+				size = c.heldMsg.Len()
+			}
+			if c.heldLines >= maxHeldLines || size+1+len(line) > maxHeldMessageBytes {
+				log.Printf("[out_site24x7] multiline event reached its limit (%d continuation lines, %d bytes); sending it and dropping its remaining lines", c.heldLines, size)
+				return c.finishHeldLocked()
+			}
+			if c.heldLines == 0 {
+				c.heldMsg.WriteString(msg)
+			}
+			c.heldMsg.WriteByte('\n')
+			c.heldMsg.WriteString(line)
+			c.heldLines++
 			c.heldAt = time.Now()
 		}
 	}
@@ -127,21 +153,35 @@ func (c *Client) finishHeldLocked() Event {
 		return nil
 	}
 	event, ts := c.held, c.heldTS
+	if c.heldLines > 0 {
+		event[c.lineParser.messageKey] = c.heldMsg.String()
+	}
 	c.held = nil
+	c.heldMsg.Reset()
+	c.heldLines = 0
 	return c.finalize(event, ts)
 }
 
-// holdFlusher ships a held line that has seen no continuation for 30 seconds
-// (equivalent to the Fluentd plugin's log_the_holded_line timer).
+// holdTimeout is how long a held line waits for another continuation.
 const holdTimeout = 30 * time.Second
 
+// heldExpiredLocked reports whether the held event is due for flushing: idle
+// for holdTimeout, or held for maxHeldDuration even if continuations keep
+// arriving (caller holds heldMu).
+func (c *Client) heldExpiredLocked(now time.Time) bool {
+	return c.held != nil &&
+		(now.Sub(c.heldAt) >= holdTimeout || now.Sub(c.heldCreated) >= maxHeldDuration)
+}
+
+// holdFlusher ships held lines once they expire (equivalent to the Fluentd
+// plugin's log_the_holded_line timer).
 func (c *Client) holdFlusher() {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
 		c.heldMu.Lock()
 		var event Event
-		if c.held != nil && time.Since(c.heldAt) >= holdTimeout {
+		if c.heldExpiredLocked(time.Now()) {
 			event = c.finishHeldLocked()
 		}
 		c.heldMu.Unlock()

@@ -47,10 +47,13 @@ type Client struct {
 
 	// Held-line state for raw-line (regex) parsing: the newest matching line
 	// waits for possible continuation lines (stack traces).
-	heldMu sync.Mutex
-	held   Event
-	heldTS time.Time // record timestamp of the held line
-	heldAt time.Time // wall-clock time the held line last changed
+	heldMu      sync.Mutex
+	held        Event
+	heldTS      time.Time       // record timestamp of the held line
+	heldAt      time.Time       // wall-clock time the held line last changed
+	heldCreated time.Time       // wall-clock time the held line was first held
+	heldMsg     strings.Builder // message + continuations; used once heldLines > 0
+	heldLines   int             // continuation lines stitched so far
 }
 
 // NewClient validates the plugin configuration and builds the HTTP client.

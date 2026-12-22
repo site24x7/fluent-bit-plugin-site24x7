@@ -95,7 +95,7 @@ Behavior on Site24x7 4xx responses mirrors the Fluentd plugin: license or upload
 ## Record mapping
 
 - If the Log Type has a `jsonPath`, each configured field is extracted from the record (dotted keys traverse nested objects; `json-object` fields are flattened to `key`/`value` pairs).
-- If the Log Type has a line `regex` (plain-text log types), raw lines are parsed by the plugin itself — no Fluent Bit parser needed. Non-matching lines without a timestamp (per the Log Type's `dateRegex`) are stitched into the previous event's message as stack-trace continuations; an event is shipped once the next entry starts or after 30 seconds.
+- If the Log Type has a line `regex` (plain-text log types), raw lines are parsed by the plugin itself — no Fluent Bit parser needed. Non-matching lines without a timestamp (per the Log Type's `dateRegex`) are stitched into the previous event's message as stack-trace continuations; an event is shipped once the next entry starts or after 30 seconds without a new line. A stitched event is limited to 512 continuation lines, 256 KiB of message text and about 60 seconds of stitching; once a limit is reached the event is shipped and its remaining continuation lines are dropped.
 - Otherwise the record's fields are uploaded as-is — Fluent Bit [parsers](https://docs.fluentbit.io/manual/pipeline/parsers) and filters can also be used to shape records so field names match the Log Type.
 - If a record is a single unparsed `log`/`message` string containing JSON (for a `jsonPath` log type), it is expanded automatically.
 - The event timestamp is taken from the Log Type's date field (`unix`, `unix_ms`, and strptime formats supported); when missing or unparsable, the Fluent Bit record timestamp is used.
