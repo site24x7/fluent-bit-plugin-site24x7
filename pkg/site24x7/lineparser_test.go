@@ -118,3 +118,103 @@ func TestLineParserIgnoresJSONMode(t *testing.T) {
 		t.Fatalf("jsonPath mode broken: %+v", ev)
 	}
 }
+
+const heldAnchor = "2026-08-05T10:00:00.123 ERROR orders boom"
+
+func TestHeldEventLineLimit(t *testing.T) {
+	client := testClient(t, regexLogType())
+	feedLine(client, heldAnchor)
+
+	for i := 0; i < maxHeldLines; i++ {
+		if ev := feedLine(client, "  at frame"); ev != nil {
+			t.Fatalf("emitted at continuation %d, within the limit", i+1)
+		}
+	}
+	ev := feedLine(client, "  at one-too-many")
+	if ev == nil {
+		t.Fatal("event should be emitted once maxHeldLines is exceeded")
+	}
+	if want := "boom" + strings.Repeat("\n  at frame", maxHeldLines); ev["message"] != want {
+		t.Fatalf("bad message: %d bytes, want %d", len(ev["message"].(string)), len(want))
+	}
+
+	// The rest of the entry is dropped, not accumulated.
+	if ev := feedLine(client, "  at orphan"); ev != nil || drainHeld(client) != nil {
+		t.Fatal("continuations after the limit should not be held or emitted")
+	}
+
+	// The next entry starts clean.
+	feedLine(client, "2026-08-05T10:00:01.123 INFO auth next")
+	feedLine(client, "  more")
+	if ev := drainHeld(client); ev == nil || ev["message"] != "next\n  more" {
+		t.Fatalf("state leaked into the next event: %+v", ev)
+	}
+}
+
+func TestHeldEventByteLimit(t *testing.T) {
+	// Exactly at the limit: still held.
+	client := testClient(t, regexLogType())
+	feedLine(client, heldAnchor)
+	exact := strings.Repeat("x", maxHeldMessageBytes-len("boom\n"))
+	if ev := feedLine(client, exact); ev != nil {
+		t.Fatal("message of exactly maxHeldMessageBytes should be held")
+	}
+	// One more line exceeds it.
+	ev := feedLine(client, "y")
+	if ev == nil || ev["message"] != "boom\n"+exact {
+		t.Fatal("full message should be emitted when the next line exceeds the limit")
+	}
+
+	// Oversized first continuation: the anchor is emitted on its own.
+	feedLine(client, heldAnchor)
+	ev = feedLine(client, exact+"x")
+	if ev == nil || ev["message"] != "boom" {
+		t.Fatal("oversized first continuation should emit the anchor unchanged")
+	}
+}
+
+func TestHeldEventExpiry(t *testing.T) {
+	client := testClient(t, regexLogType())
+	feedLine(client, heldAnchor)
+
+	client.heldMu.Lock()
+	start := time.Now().Add(-time.Hour)
+	client.heldCreated = start
+	client.heldMu.Unlock()
+	feedLine(client, "  at frame")
+
+	client.heldMu.Lock()
+	defer client.heldMu.Unlock()
+	if !client.heldCreated.Equal(start) {
+		t.Fatal("a continuation line must not reset heldCreated")
+	}
+	expired := func(at, lastLine time.Duration) bool {
+		client.heldAt = start.Add(lastLine)
+		return client.heldExpiredLocked(start.Add(at))
+	}
+	if expired(holdTimeout-time.Second, 0) {
+		t.Fatal("expired before holdTimeout")
+	}
+	if !expired(holdTimeout, 0) {
+		t.Fatal("idle event should expire at holdTimeout")
+	}
+	if expired(maxHeldDuration-time.Second, maxHeldDuration-2*time.Second) {
+		t.Fatal("active event expired before maxHeldDuration")
+	}
+	if !expired(maxHeldDuration, maxHeldDuration-time.Second) {
+		t.Fatal("steady continuations must not postpone the flush past maxHeldDuration")
+	}
+}
+
+func TestContinuationWithoutNamedGroups(t *testing.T) {
+	lt := regexLogType()
+	lt["regex"] = `^ENTRY .*$`
+	client := testClient(t, lt)
+	feedLine(client, "ENTRY one")
+	feedLine(client, "continuation")
+	if ev := drainHeld(client); ev == nil {
+		t.Fatal("expected event")
+	} else if _, ok := ev[""]; ok {
+		t.Fatal("empty field name injected")
+	}
+}
